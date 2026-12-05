@@ -186,6 +186,29 @@ for alias_name, alias in [
 lint(RF, GOOD_RED.replace("def H1 : Prop :=", "private def Small (k : ℕ) : Prop := 0 < k\n\ndef H1 : Prop :=").replace("3 ≤ k → 0 < k", "3 ≤ k → Small k"),
      True, name="reduction: a local definition that does not name the target is fine")
 
+# ---- reductions of value problems ---------------------------------------------------------------
+# A target whose statement contains a placeholder (data/placeholders.json, defined as `sorry` upstream) cannot be
+# split: every hypothesis strong enough to imply it has to pin the placeholder's value, so the split is a restatement
+# of the question. Refuse it at lint time with a message that says so, instead of letting check.sh reject the same
+# file later with `uses forbidden axioms: sorryAx`. The refusal must also catch the empty case-split: H1/H2 are the
+# target restricted to two ranges of its own parameter, written through the namespace so the "may not mention the
+# target" string check does not fire.
+PH = json.load(open(os.path.join(ROOT, "data", "placeholders.json")))
+V = next(p for p in CAT["problems"] if p["id"] in PH)
+VRED = f"{V['id']}.R1"
+VNS = f"OMA.R_{SAN(VRED)}"
+VAC = (f"import {V['module']}\n\nnamespace {VNS}\n\ndef H1 : Prop := ∀ k : ℕ, 3 ≤ k → 0 < k\n\ndef H2 : Prop :=\n  ∀ n : ℕ, n + 0 = n\n\n"
+       f"theorem main : H1 → H2 → type_of% @{V['decl']} := by\n  intro h1 h2\n  exact?\n\nend {VNS}\n")
+lint(f"reductions/{VRED}.lean", VAC, False, "asks for a value", "reduction: value problem refused (valid-shaped split)")
+# the root of the chain is what matters: a reduction of one of its steps is refused too
+open(os.path.join(tmp, f"reductions/{VRED}.lean"), "w").write(VAC)
+VNEST = f"{V['id']}.R1.H1.R1"
+VNN = f"OMA.R_{SAN(VNEST)}"
+lint(f"reductions/{VNEST}.lean",
+     f"import OMAReductions.R_{SAN(VRED)}\n\nnamespace {VNN}\n\ndef H1 : Prop := ∀ k : ℕ, 3 ≤ k → 0 < k\n\ndef H2 : Prop := ∀ n : ℕ, n + 0 = n\n\n"
+     f"theorem main : H1 → H2 → {VNS}.H1 := by\n  intro a b\n  exact?\n\nend {VNN}\n",
+     False, "asks for a value", "reduction: nested reduction of a value problem refused")
+
 # a step of that reduction needs the reduction merged first
 SPF = f"proofs/{RED}.H2.lean"
 GOOD_STEP = f"import OMAReductions.R_{SAN(RED)}\n\ntheorem OMA.solution : {RNS}.H2 := by\n  intro n\n  rfl\n"

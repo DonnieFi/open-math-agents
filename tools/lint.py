@@ -479,6 +479,27 @@ elif ftype == "statement":
     theorem = f"{ns}.main"
     out["module"] = f"OMAStatements.{ssan(pid)}"
 else:  # reduction
+    # A target that asks for a value (data/placeholders.json: the statement contains a definition set to `sorry`
+    # upstream) cannot be split. Any hypothesis strong enough to imply the target has to pin the placeholder's
+    # value, so the split is a restatement of the question; and even if it passes this file's checks, check.sh
+    # rejects it, because skipAxiomsOf is emitted for proofs only. Refuse it here, where the author gets a message
+    # that says what to do instead, rather than letting the axiom audit reject the same file later.
+    def _placeholder_root(tid):
+        """The problem a reduction or step id ultimately targets (`X.R2.H1.R1` -> `X`)."""
+        seen = set()
+        while tid not in seen:
+            seen.add(tid)
+            m = STEP_RE.match(tid)
+            if not m:
+                return tid
+            tid = m.group(1)
+        return tid
+
+    if target is not None and _placeholder_root(mr.group(1)) in PLACEHOLDERS:
+        errors.append("this problem asks for a value: its statement contains a placeholder defined as `sorry` upstream, "
+                      "so every hypothesis strong enough to imply the target must restate the answer and the reduction "
+                      "cannot be checked. Prove the value directly in proofs/<id>.lean instead")
+
     _OPEN, _CLOSE = "([{⟨⦃", ")]}⟩⦄"
 
     def _close_of(t, i):
